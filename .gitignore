@@ -1,0 +1,15 @@
+# 编译产物
+*.o
+*.obj
+*.exe
+score
+a.out
+
+# 编辑器/系统文件
+.vscode/
+.idea/
+.DS_Store
+
+# 临时输出
+data/out.txt
+*.log
