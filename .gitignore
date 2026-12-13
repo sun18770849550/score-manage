@@ -4,6 +4,10 @@
 *.exe
 score
 a.out
+bin/
+obj/
+*.depend
+*.layout
 
 # 编辑器/系统文件
 .vscode/
