@@ -1,6 +1,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <limits.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "student.h"
 
 /* ================== 全局常量定义 ================== */
@@ -9,25 +14,91 @@ const float  COURSE_CREDIT[COURSE_NUM] = { 4.0f, 3.0f, 4.0f };   /* 学分 */
 
 /* ================== 输入辅助函数 ================== */
 /* 统一用 fgets 读一行，避免 scanf 留下换行符导致后续输入被跳过 */
-static void readLine(const char *prompt, char *buf, int size)
+static int inputEnded = 0;
+
+static int readLine(const char *prompt, char *buf, int size)
 {
+    size_t len;
+    int ch;
     printf("%s", prompt);
     if (fgets(buf, size, stdin) == NULL) {
         buf[0] = '\0';
-        return;
+        inputEnded = 1;
+        return 0;
     }
-    size_t len = strlen(buf);
+    len = strlen(buf);
+    /* 输入超过缓冲区时，丢弃当前行剩余字符，防止它们干扰下一次输入。 */
+    if (len > 0 && buf[len - 1] != '\n' && !feof(stdin)) {
+        while ((ch = getchar()) != '\n' && ch != EOF) { }
+        buf[0] = '\0';
+        printf("\n  [输入错误] 内容过长，请重新输入\n");
+        return 0;
+    }
     while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r')) {
         buf[--len] = '\0';
     }
+    return 1;
 }
 
-/* 读一个整数，读不到返回 0 */
-static int readInt(const char *prompt)
+static int readInt(const char *prompt, int *valid)
 {
     char buf[32];
-    readLine(prompt, buf, sizeof(buf));
-    return atoi(buf);
+    char *end;
+    long value;
+    *valid = 0;
+    if (!readLine(prompt, buf, sizeof(buf))) return 0;
+    errno = 0;
+    /* strtol 同时提供转换结果与结束位置，用于拒绝溢出和多余字符。 */
+    value = strtol(buf, &end, 10);
+    if (end == buf) return 0;
+    while (*end == ' ' || *end == '\t') end++;
+    if (buf[0] == '\0' || *end != '\0' || errno == ERANGE ||
+        value < INT_MIN || value > INT_MAX) return 0;
+    *valid = 1;
+    return (int)value;
+}
+
+static int readScore(const char *prompt, float *value)
+{
+    char buf[64];
+    char *end;
+    float parsed;
+    if (!readLine(prompt, buf, sizeof(buf))) return 0;
+    errno = 0;
+    parsed = strtof(buf, &end);
+    if (end == buf) {
+        printf("  [输入错误] 成绩须为 0~100 范围内的数字，请重新输入\n");
+        return 0;
+    }
+    while (*end == ' ' || *end == '\t') end++;
+    /* parsed != parsed 可识别 NaN，成绩必须是 0 到 100 的有效数字。 */
+    if (buf[0] == '\0' || *end != '\0' || errno == ERANGE ||
+        parsed != parsed || parsed < 0.0f || parsed > 100.0f) {
+        printf("  [输入错误] 成绩须为 0~100 范围内的数字，请重新输入\n");
+        return 0;
+    }
+    *value = parsed;
+    return 1;
+}
+
+static int readRequiredToken(const char *prompt, char *buf, int size)
+{
+    while (!inputEnded) {
+        int i, hasSpace = 0;
+        if (!readLine(prompt, buf, size)) continue;
+        if (buf[0] == '\0') {
+            printf("  [输入错误] 内容不能为空，请重新输入\n");
+            continue;
+        }
+        for (i = 0; buf[i] != '\0'; i++)
+            if (buf[i] == ' ' || buf[i] == '\t') hasSpace = 1;
+        if (hasSpace) {
+            printf("  [输入错误] 此字段不能包含空格，请重新输入\n");
+            continue;
+        }
+        return 1;
+    }
+    return 0;
 }
 
 /* ================== 菜单显示 ================== */
@@ -61,22 +132,19 @@ static void doLoadFile(Student **phead)
 
     printf("\n  可用的数据文件（位于 data 目录）：\n");
     printf("    data/class2301.txt   data/class2302.txt   data/class2303.txt\n");
-    readLine("  请输入要加载的文件路径（直接回车 = data/class2301.txt）：", path, sizeof(path));
+    if (!readLine("  请输入要加载的文件路径（直接回车 = data/class2301.txt）：", path, sizeof(path))) return;
 
     if (path[0] == '\0') {
         strcpy(path, "data/class2301.txt");
     }
 
-    /* 加载新文件前，先释放旧链表，避免内存泄漏 */
-    if (*phead != NULL) {
+    {
+        int count = 0, success = 0;
+        /* 先加载到新链表，成功后才释放旧链表，失败时保留原数据。 */
+        Student *loaded = loadFromFile(path, &count, &success);
+        if (!success) return;
         freeList(*phead);
-        *phead = NULL;
-        printf("  已释放原有数据\n");
-    }
-
-    int count = 0;
-    *phead = loadFromFile(path, &count);
-    if (count > 0) {
+        *phead = loaded;
         printf("  [完成] 当前共 %d 名学生\n", count);
     }
 }
@@ -96,12 +164,14 @@ static void doQuery(Student *head)
     printf("   4. 列出某门课不及格的学生\n");
     printf("   0. 返回主菜单\n");
 
-    int sel = readInt("  请选择：");
+    int valid;
+    int sel = readInt("  请选择：", &valid);
     char key[NAME_LEN];
 
+    if (!valid) { printf("\n  [输入错误] 请输入有效的菜单编号\n\n"); return; }
     switch (sel) {
     case 1: {
-        readLine("  请输入学号：", key, sizeof(key));
+        if (!readLine("  请输入学号：", key, sizeof(key))) return;
         Student *p = findById(head, key);
         if (p != NULL) {
             printTableHeader();
@@ -113,15 +183,14 @@ static void doQuery(Student *head)
         break;
     }
     case 2: {
-        readLine("  请输入姓名关键字：", key, sizeof(key));
+        if (!readLine("  请输入姓名关键字：", key, sizeof(key))) return;
         int found = 0;
         Student *p = head;
-        while (p != NULL) {
-            if (strstr(p->name, key) != NULL) {
-                if (found == 0) printTableHeader();
-                printOne(p);
-                found++;
-            }
+        /* findByName 每次返回一个匹配节点，从下一个节点继续查找其余结果。 */
+        while ((p = findByName(p, key)) != NULL) {
+            if (found == 0) printTableHeader();
+            printOne(p);
+            found++;
             p = p->next;
         }
         if (found == 0) printf("\n  [未找到] 姓名包含“%s”的学生不存在\n\n", key);
@@ -129,8 +198,10 @@ static void doQuery(Student *head)
         break;
     }
     case 3: {
-        float lo = (float)readInt("  请输入平均分下限：");
-        float hi = (float)readInt("  请输入平均分上限：");
+        float lo, hi;
+        if (!readScore("  请输入平均分下限：", &lo) ||
+            !readScore("  请输入平均分上限：", &hi)) return;
+        if (lo > hi) { printf("\n  [输入错误] 下限不能大于上限\n\n"); return; }
         int found = 0;
         Student *p = head;
         for (; p != NULL; p = p->next) {
@@ -140,12 +211,14 @@ static void doQuery(Student *head)
                 found++;
             }
         }
-        if (found == 0) printf("\n  [未找到] 平均分在 %.0f~%.0f 之间的学生不存在\n\n", lo, hi);
+        if (found == 0) printf("\n  [未找到] 平均分在 %.2f~%.2f 之间的学生不存在\n\n", lo, hi);
         else            printf("\n  共找到 %d 条记录\n\n", found);
         break;
     }
     case 4: {
-        int idx = readInt("  请选择课程（1-高等数学 2-大学英语 3-程序设计）：") - 1;
+        int valid;
+        int idx = readInt("  请选择课程（1-高等数学 2-大学英语 3-程序设计）：", &valid) - 1;
+        if (!valid) { printf("\n  [输入错误] 课程编号无效\n\n"); break; }
         if (idx < 0 || idx >= COURSE_NUM) {
             printf("\n  [输入错误] 课程编号只能是 1~3\n\n");
             break;
@@ -178,29 +251,24 @@ static void doAdd(Student **phead)
     float sc[COURSE_NUM];
     int i;
 
-    readLine("\n  请输入学号：", id, sizeof(id));
-    if (id[0] == '\0') {
-        printf("  [失败] 学号不能为空\n\n");
-        return;
-    }
+    if (!readRequiredToken("\n  请输入学号：", id, sizeof(id))) return;
     if (findById(*phead, id) != NULL) {
         printf("  [失败] 学号 %s 已存在，不能重复添加\n\n", id);
         return;
     }
 
-    readLine("  请输入姓名：", name, sizeof(name));
-    readLine("  请输入班级：", cls, sizeof(cls));
+    if (!readRequiredToken("  请输入姓名：", name, sizeof(name)) ||
+        !readRequiredToken("  请输入班级：", cls, sizeof(cls))) return;
 
     for (i = 0; i < COURSE_NUM; i++) {
         char prompt[64];
         snprintf(prompt, sizeof(prompt), "  请输入%s成绩(0~100)：", COURSE_NAME[i]);
-        sc[i] = (float)readInt(prompt);
-        if (sc[i] < 0.0f || sc[i] > 100.0f) {
-            printf("  [失败] 成绩必须在 0~100 之间，本次添加已取消\n\n");
-            return;
+        while (!readScore(prompt, &sc[i])) {
+            if (inputEnded) return;
         }
     }
 
+    /* 输入和学号检查通过后再创建节点，追加时可能改变头指针。 */
     Student *node = createNode(id, name, cls, sc);
     if (node == NULL) {
         printf("  [失败] 内存不足\n\n");
@@ -214,8 +282,9 @@ static void doAdd(Student **phead)
 static void doDelete(Student **phead)
 {
     char id[ID_LEN];
-    readLine("\n  请输入要删除的学号：", id, sizeof(id));
+    if (!readLine("\n  请输入要删除的学号：", id, sizeof(id))) return;
 
+    /* 删除首节点时头指针会改变，所以传入头指针的地址。 */
     if (deleteById(phead, id)) {
         printf("  [成功] 学号 %s 的记录已删除\n\n", id);
     } else {
@@ -227,12 +296,24 @@ static void doDelete(Student **phead)
 static void doUpdate(Student *head)
 {
     char id[ID_LEN];
-    readLine("\n  请输入要修改的学号：", id, sizeof(id));
-
-    if (updateById(head, id)) {
-        printf("  [成功] 修改完成\n\n");
-    } else {
+    char name[NAME_LEN], cls[CLASS_LEN];
+    float score[COURSE_NUM];
+    int i;
+    if (!readLine("\n  请输入要修改的学号：", id, sizeof(id))) return;
+    if (findById(head, id) == NULL) {
         printf("  [未找到] 学号 %s 的学生不存在\n\n", id);
+        return;
+    }
+    if (!readRequiredToken("  请输入新姓名：", name, sizeof(name)) ||
+        !readRequiredToken("  请输入新班级：", cls, sizeof(cls))) return;
+    for (i = 0; i < COURSE_NUM; i++) {
+        char prompt[64];
+        snprintf(prompt, sizeof(prompt), "  请输入新的%s成绩(0~100)：", COURSE_NAME[i]);
+        while (!readScore(prompt, &score[i])) if (inputEnded) return;
+    }
+    /* 输入在菜单层完成，链表函数负责更新节点和重新计算成绩。 */
+    if (updateById(head, id, name, cls, score)) {
+        printf("  [成功] 修改完成\n\n");
     }
 }
 
@@ -248,13 +329,17 @@ static void doSort(Student **phead)
     printf("   0. 学号      1. 姓名      2. 总分\n");
     printf("   3. 高等数学  4. 大学英语  5. 程序设计  6. 学分积\n");
 
-    int field = readInt("  请选择排序字段：");
+    int valid;
+    int field = readInt("  请选择排序字段：", &valid);
+    if (!valid) { printf("\n  [输入错误] 字段输入无效\n\n"); return; }
     if (field < 0 || field > 6) {
         printf("\n  [输入错误] 字段只能是 0~6\n\n");
         return;
     }
 
-    int desc = readInt("  排序方式（1-降序 0-升序）：");
+    int desc = readInt("  排序方式（1-降序 0-升序）：", &valid);
+    if (!valid || (desc != 0 && desc != 1)) { printf("\n  [输入错误] 排序方式只能是 0 或 1\n\n"); return; }
+    /* 排序通过交换相邻节点的数据调整顺序，保留节点之间的链接。 */
     sortList(phead, field, desc);
     printAll(*phead);
 }
@@ -269,7 +354,7 @@ static void doSave(Student *head)
         return;
     }
 
-    readLine("\n  请输入保存路径（直接回车 = data/out.txt）：", path, sizeof(path));
+    if (!readLine("\n  请输入保存路径（直接回车 = data/out.txt）：", path, sizeof(path))) return;
     if (path[0] == '\0') {
         strcpy(path, "data/out.txt");
     }
@@ -278,18 +363,39 @@ static void doSave(Student *head)
 }
 
 /* ================== 主函数 ================== */
+#ifndef SCORE_MANAGEMENT_TEST
 int main(void)
 {
+    /* head 指向首个学生节点，NULL 表示当前链表为空。 */
     Student *head = NULL;
     int choice;
+
+#ifdef _WIN32
+    /* 源文件为 UTF-8，设置控制台编码以正确显示和读取中文。 */
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
 
     printf("\n  欢迎使用学生成绩管理系统。\n");
     printf("  提示：首次使用请先选择菜单 1 加载数据文件。\n");
 
     while (1) {
         printMainMenu();
-        choice = readInt("  请选择操作：");
+        {
+            int valid;
+            choice = readInt("  请选择操作：", &valid);
+            if (inputEnded) {
+                freeList(head);
+                printf("\n  输入结束，数据已释放。\n");
+                return 0;
+            }
+            if (!valid) {
+                printf("\n  [输入错误] 输入无效，请重新选择\n\n");
+                continue;
+            }
+        }
 
+        /* 根据菜单编号分派功能，退出或输入结束时释放整个链表。 */
         switch (choice) {
         case 1:  doLoadFile(&head);      break;
         case 2:  printAll(head);         break;
@@ -313,3 +419,4 @@ int main(void)
         }
     }
 }
+#endif

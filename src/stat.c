@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "student.h"
 
@@ -6,7 +7,7 @@
  * stat.c —— 派生数据计算、显示、统计、特色功能
  * ===================================================================== */
 
-/* 百分制成绩换算为绩点（关键算法，报告中要写清楚这张对照表） */
+/* 百分制成绩按从高到低的分段换算为绩点；恰好达到边界时归入该档。 */
 float scoreToPoint(float score)
 {
     if (score >= 90.0f) return 4.0f;
@@ -30,6 +31,8 @@ void refreshDerived(Student *s)
     float sum = 0.0f;
     float weighted = 0.0f;
 
+    /* 每科的绩点乘以对应学分，最后除以总学分，得到加权平均绩点。
+     * 成绩被新增、修改或加载后，需要刷新这些由成绩计算出的字段。 */
     for (i = 0; i < COURSE_NUM; i++) {
         sum += s->score[i];
         weighted += scoreToPoint(s->score[i]) * COURSE_CREDIT[i];
@@ -105,9 +108,9 @@ void printOne(const Student *s)
     printPadL(s->id, 11);             putchar(' ');
     printPadL(s->name, 9);            putchar(' ');
     printPadL(s->className, 11);      putchar(' ');
-    snprintf(buf, sizeof(buf), "%.0f", s->score[0]); printPad(buf, 6); putchar(' ');
-    snprintf(buf, sizeof(buf), "%.0f", s->score[1]); printPad(buf, 6); putchar(' ');
-    snprintf(buf, sizeof(buf), "%.0f", s->score[2]); printPad(buf, 6); putchar(' ');
+    snprintf(buf, sizeof(buf), "%.2f", s->score[0]); printPad(buf, 6); putchar(' ');
+    snprintf(buf, sizeof(buf), "%.2f", s->score[1]); printPad(buf, 6); putchar(' ');
+    snprintf(buf, sizeof(buf), "%.2f", s->score[2]); printPad(buf, 6); putchar(' ');
     snprintf(buf, sizeof(buf), "%.1f", s->total);    printPad(buf, 7); putchar(' ');
     snprintf(buf, sizeof(buf), "%.1f", s->average);  printPad(buf, 7); putchar(' ');
     snprintf(buf, sizeof(buf), "%.2f", s->gpa);      printPad(buf, 7);
@@ -139,6 +142,8 @@ void statClass(Student *head)
         return;
     }
 
+    /* 这里的及格率以学生平均分是否达到 60 分为准；
+     * 各科不及格人数则分别统计单科低于 60 分的人数。 */
     int n = 0;
     int passCnt = 0;
     int failEach[COURSE_NUM] = { 0, 0, 0 };
@@ -147,6 +152,8 @@ void statClass(Student *head)
     Student *minS = head;
     Student *p;
 
+    /* 从首节点开始遍历一次，同时累加平均分并寻找最高、最低记录。
+     * 上方已排除空链表，因此 n 至少为 1，后面除以 n 是安全的。 */
     for (p = head; p != NULL; p = p->next) {
         n++;
         sumAvg += p->average;
@@ -190,6 +197,7 @@ void printHistogram(Student *head)
     int cnt[5] = { 0, 0, 0, 0, 0 };
     int total = 0;
 
+    /* 每名学生只进入一个分数段；空链表已提前返回，total 不会为 0。 */
     Student *p;
     for (p = head; p != NULL; p = p->next) {
         float a = p->average;
@@ -252,11 +260,17 @@ void printRankByGPA(Student *head)
         return;
     }
 
-    /* 用一个指针数组暂存，排序后输出；不动链表本身 */
-    Student *arr[512];
+    /* 先统计节点数，再为指针数组分配恰好足够的空间。
+     * 数组只保存学生节点的地址，调整数组顺序不会改变链表的 next。 */
+    int capacity = countList(head);
+    Student **arr = (Student **)malloc((size_t)capacity * sizeof(Student *));
     int n = 0;
     Student *p;
-    for (p = head; p != NULL && n < 512; p = p->next) {
+    if (arr == NULL) {
+        printf("\n  [失败] 内存不足，无法生成排名\n\n");
+        return;
+    }
+    for (p = head; p != NULL; p = p->next) {
         arr[n++] = p;
     }
 
@@ -288,20 +302,61 @@ void printRankByGPA(Student *head)
         snprintf(buf, sizeof(buf), "%.2f", arr[i]->gpa); printPad(buf, 8); printf("\n");
     }
     printf("  ==================================================\n\n");
+    /* 只释放临时指针数组；学生节点仍由原链表持有。 */
+    free(arr);
 }
 
-/* 链表排序：field 选择排序字段，desc=1 降序、0 升序
- * ---------------------------------------------------------------
- * TODO 6（核心手写部分）：
- *   推荐做法：冒泡排序，交换结点里的“数据域”而不是指针，实现最简单。
- *   外层循环控制趟数，内层用 p 从头走到尾，比较 p 和 p->next 的字段；
- *   如果顺序不对，就把两个结点的数据整体交换。
- *   注意：交换完必须把各自的 next 恢复回去，否则链表会断。
- *   field 取值：0 学号  1 姓名  2 总分  3 高数  4 英语  5 程序设计  6 学分积
- * --------------------------------------------------------------- */
+/* 按 field 指定的字段比较两名学生。返回负数、0、正数分别表示
+ * a 小于、等于、大于 b。字符字段使用 strcmp 的字节顺序比较。
+ * field 依次表示学号、姓名、总分、三门单科成绩、学分积（0～6）。 */
+static int compareStudent(const Student *a, const Student *b, int field)
+{
+    if (field == 0) return strcmp(a->id, b->id);
+    if (field == 1) return strcmp(a->name, b->name);
+    if (field == 2) return (a->total > b->total) - (a->total < b->total);
+    if (field >= 3 && field <= 5)
+        return (a->score[field - 3] > b->score[field - 3]) -
+               (a->score[field - 3] < b->score[field - 3]);
+    return (a->gpa > b->gpa) - (a->gpa < b->gpa);
+}
+
+/* 冒泡排序只交换数据域，保存并恢复 next，避免破坏链表结构。 */
 void sortList(Student **phead, int field, int desc)
 {
-    /* TODO 6: 在这里实现链表排序 */
-    (void)phead; (void)field; (void)desc;
-    printf("\n  [提示] 排序功能尚未实现（见 stat.c 中的 TODO 6）\n\n");
+    int swapped;
+    Student *end = NULL;
+    if (phead == NULL || *phead == NULL) {
+        printf("\n  [提示] 当前没有数据可排序\n\n");
+        return;
+    }
+    if (field < 0 || field > 6 || (desc != 0 && desc != 1)) {
+        printf("\n  [输入错误] 排序参数无效\n\n");
+        return;
+    }
+    /* 相邻记录逐对比较。每轮把当前方向下应排在后面的记录移到末尾；
+     * end 记录已经排好的边界，某轮没有交换则说明排序完成。 */
+    do {
+        Student *p = *phead;
+        swapped = 0;
+        while (p->next != end) {
+            Student *q = p->next;
+            int cmp = compareStudent(p, q, field);
+            if ((!desc && cmp > 0) || (desc && cmp < 0)) {
+                /* 结构体赋值会连 next 一起复制，先保存两个链接，
+                 * 交换记录后再恢复，才能保留原有节点连接。 */
+                Student left = *p;
+                Student right = *q;
+                Student *leftNext = p->next;
+                Student *rightNext = q->next;
+                *p = right;
+                *q = left;
+                p->next = leftNext;
+                q->next = rightNext;
+                swapped = 1;
+            }
+            p = p->next;
+        }
+        end = p;
+    } while (swapped);
+    printf("\n  [成功] 排序完成\n\n");
 }

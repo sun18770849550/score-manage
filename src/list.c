@@ -5,12 +5,10 @@
 
 /* =====================================================================
  * list.c  —— 单链表操作
- * 说明：本文件中的链表插入/查找/删除是课程规定的“核心手写部分”，
- *       已给出函数框架和步骤提示，请自己补全，不要直接复制网上的代码。
+ * 说明：本文件集中实现单链表的创建、插入、查找、删除、修改和释放。
  * ===================================================================== */
 
-/* 创建一个结点：申请内存 + 拷贝数据 + next 置空
- * 这个函数给了完整实现，你可以照着它的写法去写下面几个函数。 */
+/* 创建结点时在堆上分配内存。调用者使用完链表后应通过 freeList 释放。 */
 Student *createNode(const char *id, const char *name, const char *cls,
                     const float score[COURSE_NUM])
 {
@@ -19,6 +17,7 @@ Student *createNode(const char *id, const char *name, const char *cls,
         printf("内存分配失败！\n");
         return NULL;
     }
+    /* strncpy 最多复制容量减一的字节，再手动补结束符，避免字符串越界。 */
     strncpy(p->id, id, ID_LEN - 1);        p->id[ID_LEN - 1] = '\0';
     strncpy(p->name, name, NAME_LEN - 1);  p->name[NAME_LEN - 1] = '\0';
     strncpy(p->className, cls, CLASS_LEN - 1); p->className[CLASS_LEN - 1] = '\0';
@@ -35,70 +34,86 @@ Student *createNode(const char *id, const char *name, const char *cls,
     return p;
 }
 
-/* 尾插：把 node 接到链表末尾，返回（可能变化的）头指针
- * ---------------------------------------------------------------
- * TODO 1（你自己写）：
- *   情况 A：head == NULL  →  说明链表是空的，head = node; node->next = NULL;
- *   情况 B：head != NULL  →  定义 Student *p = head;
- *                             while (p->next != NULL) p = p->next;  // 走到最后一个
- *                             p->next = node;  node->next = NULL;
- *   最后 return head;
- *   常见错误：忘了给 node->next 置 NULL，导致遍历时访问野指针 → 程序崩溃。
- * --------------------------------------------------------------- */
+/* 尾插：空表时返回新结点，非空时遍历到尾结点后接入 node。 */
 Student *appendNode(Student *head, Student *node)
 {
-    /* TODO 1: 在这里实现尾插 */
-    (void)node;
+    Student *p;
+    if (node == NULL) return head;
+    /* node 将成为尾结点，尾结点的 next 应当为空。 */
+    node->next = NULL;
+    /* 空链表插入后头结点改变，所以调用方必须接收返回值。 */
+    if (head == NULL) return node;
+    p = head;
+    /* 从头依次沿 next 寻找尾结点，然后把新结点接到尾部。 */
+    while (p->next != NULL) p = p->next;
+    p->next = node;
     return head;
 }
 
-/* 按学号精确查找，找到返回结点指针，找不到返回 NULL
- * TODO 2：从 head 开始遍历，用 strcmp(p->id, id) == 0 判断相等 */
+/* 按学号精确查找，找到返回结点指针，找不到或查询参数为空时返回 NULL。 */
 Student *findById(Student *head, const char *id)
 {
-    /* TODO 2: 在这里实现按学号查找 */
-    (void)head; (void)id;
+    Student *p;
+    if (id == NULL) return NULL;
+    /* strcmp 返回 0 表示学号字符串完全相同。 */
+    for (p = head; p != NULL; p = p->next)
+        if (strcmp(p->id, id) == 0) return p;
     return NULL;
 }
 
-/* 按姓名模糊查找（姓名中包含 key 即算命中），返回第一个匹配结点
- * TODO 3：用 strstr(p->name, key) != NULL 判断包含关系 */
+/* 按姓名子串查找，返回遍历序列中的第一个匹配结点。 */
 Student *findByName(Student *head, const char *key)
 {
-    /* TODO 3: 在这里实现按姓名模糊查找 */
-    (void)head; (void)key;
+    Student *p;
+    if (key == NULL) return NULL;
+    /* strstr 查找姓名中是否包含关键字；空字符串会匹配第一个结点。 */
+    for (p = head; p != NULL; p = p->next)
+        if (strstr(p->name, key) != NULL) return p;
     return NULL;
 }
 
-/* 按学号删除结点。返回 1 表示删除成功，0 表示没找到
- * ---------------------------------------------------------------
- * TODO 4（这里最容易出错，报告中可作为“调试问题”记录）：
- *   1) 先判断要删的是不是头结点：strcmp(head->id, id) == 0
- *      是 → 先保存 head 到临时变量 q，head = head->next，再 free(q)
- *   2) 否则用两个指针：prev 在前，cur 在后，一边走一边比较
- *      找到后：prev->next = cur->next;  free(cur);
- *   3) 因为可能要改头指针，所以形参是 Student **phead
- *   常见错误：free 之后又去访问 cur->next（释放后使用），
- *             正确顺序是先把 next 存下来再 free。
- * --------------------------------------------------------------- */
+/* 按学号删除结点。分别处理头结点与其他结点，返回是否删除成功。 */
 int deleteById(Student **phead, const char *id)
 {
-    /* TODO 4: 在这里实现按学号删除 */
-    (void)phead; (void)id;
-    return 0;
+    /* prev 指向当前结点的前一个结点，cur 用于遍历。
+     * 使用二级指针 phead，以便删除首结点时修改调用方的头指针。 */
+    Student *prev = NULL;
+    Student *cur;
+    if (phead == NULL || id == NULL) return 0;
+    cur = *phead;
+    while (cur != NULL && strcmp(cur->id, id) != 0) {
+        prev = cur;
+        cur = cur->next;
+    }
+    if (cur == NULL) return 0;
+    /* 先让前驱或头指针绕过目标结点，再释放目标结点内存。 */
+    if (prev == NULL) *phead = cur->next;
+    else prev->next = cur->next;
+    free(cur);
+    return 1;
 }
 
-/* 按学号修改：交互式让用户重新输入姓名、班级、三门成绩
- * 返回 1 成功，0 未找到
- * TODO 5：先 findById 找到结点，再逐项修改，改完调用 refreshDerived(p) 刷新派生数据 */
-int updateById(Student *head, const char *id)
+/* 按学号修改数据并刷新派生字段；返回 1 表示找到并修改。 */
+int updateById(Student *head, const char *id, const char *name,
+               const char *cls, const float score[COURSE_NUM])
 {
-    /* TODO 5: 在这里实现按学号修改 */
-    (void)head; (void)id;
-    return 0;
+    Student *p = findById(head, id);
+    int i;
+    if (p == NULL || name == NULL || cls == NULL || score == NULL) return 0;
+    if (name[0] == '\0' || cls[0] == '\0') return 0;
+    /* 先检查全部成绩再修改结点，避免遇到非法成绩时只更新了一部分。
+     * 浮点数与自身不相等用于排除 NaN（非数字）。 */
+    for (i = 0; i < COURSE_NUM; i++)
+        if (score[i] != score[i] || score[i] < 0.0f || score[i] > 100.0f) return 0;
+    strncpy(p->name, name, NAME_LEN - 1); p->name[NAME_LEN - 1] = '\0';
+    strncpy(p->className, cls, CLASS_LEN - 1); p->className[CLASS_LEN - 1] = '\0';
+    for (i = 0; i < COURSE_NUM; i++) p->score[i] = score[i];
+    /* 成绩改变后，重新计算总分、均分和学分积，保持数据一致。 */
+    refreshDerived(p);
+    return 1;
 }
 
-/* 统计结点个数（这个给了完整实现，正好看看“遍历链表”的标准写法） */
+/* 从头结点遍历到 NULL，每经过一个结点计数加一。 */
 int countList(Student *head)
 {
     int n = 0;
@@ -110,7 +125,7 @@ int countList(Student *head)
     return n;
 }
 
-/* 释放整条链表（重要：养成习惯，退出前释放，否则内存泄漏） */
+/* 逐个释放堆上的结点，避免退出或重新加载数据时发生内存泄漏。 */
 void freeList(Student *head)
 {
     Student *p = head;
