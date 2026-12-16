@@ -142,10 +142,9 @@ void statClass(Student *head)
         return;
     }
 
-    /* 这里的及格率以学生平均分是否达到 60 分为准；
-     * 各科不及格人数则分别统计单科低于 60 分的人数。 */
+    /* 均分达标仍可能有单科不及格，因此分别累计两种及格人数。 */
     int n = 0;
-    int passCnt = 0;
+    int passCnt = 0, passAll = 0;
     int failEach[COURSE_NUM] = { 0, 0, 0 };
     float sumAvg = 0.0f;
     Student *maxS = head;
@@ -155,6 +154,7 @@ void statClass(Student *head)
     /* 从首节点开始遍历一次，同时累加平均分并寻找最高、最低记录。
      * 上方已排除空链表，因此 n 至少为 1，后面除以 n 是安全的。 */
     for (p = head; p != NULL; p = p->next) {
+        int allPassed = 1;
         n++;
         sumAvg += p->average;
         if (p->average >= 60.0f) passCnt++;
@@ -163,17 +163,22 @@ void statClass(Student *head)
 
         int i;
         for (i = 0; i < COURSE_NUM; i++) {
-            if (p->score[i] < 60.0f) failEach[i]++;
+            if (p->score[i] < 60.0f) {
+                failEach[i]++;
+                allPassed = 0;
+            }
         }
+        passAll += allPassed;
     }
 
     printf("\n  ==================== 班级统计 ====================\n");
     printf("    学生人数      : %d\n", n);
     printf("    班级平均分    : %.2f\n", sumAvg / n);
-    printf("    最高分        : %.2f  （%s  %s）\n", maxS->average, maxS->id, maxS->name);
-    printf("    最低分        : %.2f  （%s  %s）\n", minS->average, minS->id, minS->name);
-    printf("    及格率        : %.1f%%  （%d/%d）\n",
+    printf("    最高均分      : %.2f  （%s  %s）\n", maxS->average, maxS->id, maxS->name);
+    printf("    最低均分      : %.2f  （%s  %s）\n", minS->average, minS->id, minS->name);
+    printf("    均分及格率    : %.1f%%  （%d/%d）\n",
            100.0f * passCnt / n, passCnt, n);
+    printf("    全科及格率    : %.1f%%  （%d/%d）\n", 100.0 * passAll / n, passAll, n);
     printf("    ----------------------------------------------\n");
     printf("    各科不及格人数：\n");
     int i;
@@ -192,8 +197,8 @@ void printHistogram(Student *head)
         return;
     }
 
-    /* 分数段划分：<60, 60-69, 70-79, 80-89, 90-100 */
-    const char *label[5] = { "  0-59", " 60-69", " 70-79", " 80-89", "90-100" };
+    /* 均分可能含小数。前四档不含右端点，最后一档包含 100 分。 */
+    const char *label[5] = { "  [0,60)", " [60,70)", " [70,80)", " [80,90)", "[90,100]" };
     int cnt[5] = { 0, 0, 0, 0, 0 };
     int total = 0;
 
@@ -210,10 +215,13 @@ void printHistogram(Student *head)
     }
 
     printf("\n  ================== 成绩分布直方图 ==================\n");
+    /* 分数段共用同一比例，每一行最多输出 40 个 #。 */
+    int step = (total - 1) / 40 + 1;
+    if (step > 1) printf("  每个 # 代表至多 %d 人，人数以右侧为准\n", step);
     int i, j;
     for (i = 0; i < 5; i++) {
         printf("   %s |", label[i]);
-        for (j = 0; j < cnt[i]; j++) printf("#");
+        for (j = 0; j < cnt[i]; j += step) printf("#");
         printf(" %d人 (%.0f%%)\n", cnt[i], 100.0 * cnt[i] / total);
     }
     printf("  ====================================================\n\n");
@@ -252,6 +260,20 @@ void printWarning(Student *head)
     printf("  共 %d 人触发预警\n\n", found);
 }
 
+/* 按学分积的显示精度判定并列，学号只决定同名次内的显示次序。 */
+static int rankKey(const Student *s)
+{
+    return (int)(s->gpa * 100.0f + 0.5f);
+}
+
+static int compareRank(const void *a, const void *b)
+{
+    const Student *left = *(Student *const *)a;
+    const Student *right = *(Student *const *)b;
+    int diff = rankKey(right) - rankKey(left);
+    return diff ? diff : strcmp(left->id, right->id);
+}
+
 /* 特色功能 2：按学分积排名（只读展示，不改变链表原有顺序） */
 void printRankByGPA(Student *head)
 {
@@ -274,20 +296,8 @@ void printRankByGPA(Student *head)
         arr[n++] = p;
     }
 
-    /* 简单选择排序：按学分积从高到低 */
-    int i, j;
-    for (i = 0; i < n - 1; i++) {
-        int k = i;
-        for (j = i + 1; j < n; j++) {
-            if (arr[j]->gpa > arr[k]->gpa) k = j;
-        }
-        if (k != i) {
-            Student *t = arr[i];
-            arr[i] = arr[k];
-            arr[k] = t;
-        }
-    }
-
+    int i, rank = 1;
+    qsort(arr, (size_t)n, sizeof *arr, compareRank);
     printf("\n  ==================== 学分积排名 ====================\n");
     printf("  "); printPad("名次", 6); putchar(' ');
     printPadL("学号", 11); putchar(' '); printPadL("姓名", 9); putchar(' ');
@@ -295,7 +305,8 @@ void printRankByGPA(Student *head)
     printf("  --------------------------------------------------\n");
     for (i = 0; i < n; i++) {
         char buf[32];
-        snprintf(buf, sizeof(buf), "%d", i + 1);
+        if (i && rankKey(arr[i]) != rankKey(arr[i - 1])) rank = i + 1;
+        snprintf(buf, sizeof(buf), "%d", rank);
         printf("  "); printPad(buf, 6); putchar(' ');
         printPadL(arr[i]->id, 11); putchar(' ');
         printPadL(arr[i]->name, 9); putchar(' ');
