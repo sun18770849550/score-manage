@@ -29,6 +29,10 @@ static int readLine(const char *prompt, char *buf, int size)
     len = strlen(buf);
     /* 输入超过缓冲区时，丢弃当前行剩余字符，防止它们干扰下一次输入。 */
     if (len > 0 && buf[len - 1] != '\n' && !feof(stdin)) {
+        /* 恰好填满数组时，换行符还留在输入流中。 */
+        ch = getchar();
+        if (ch == '\r') ch = getchar();
+        if (ch == '\n' || ch == EOF) return 1;
         while ((ch = getchar()) != '\n' && ch != EOF) { }
         buf[0] = '\0';
         printf("\n  [输入错误] 内容过长，请重新输入\n");
@@ -184,6 +188,10 @@ static void doQuery(Student *head)
     }
     case 2: {
         if (!readLine("  请输入姓名关键字：", key, sizeof(key))) return;
+        if (key[strspn(key, " \t\r\n\v\f")] == '\0') {
+            puts("  [输入错误] 姓名关键字不能为空");
+            return;
+        }
         int found = 0;
         Student *p = head;
         /* findByName 每次返回一个匹配节点，从下一个节点继续查找其余结果。 */

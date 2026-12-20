@@ -65,8 +65,8 @@ Student *findById(Student *head, const char *id)
 Student *findByName(Student *head, const char *key)
 {
     Student *p;
-    if (key == NULL) return NULL;
-    /* strstr 查找姓名中是否包含关键字；空字符串会匹配第一个结点。 */
+    /* strstr 会把空串视为匹配，先排除空关键字。 */
+    if (key == NULL || *key == '\0') return NULL;
     for (p = head; p != NULL; p = p->next)
         if (strstr(p->name, key) != NULL) return p;
     return NULL;

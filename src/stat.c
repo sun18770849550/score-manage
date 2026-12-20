@@ -29,17 +29,18 @@ void refreshDerived(Student *s)
 
     int i;
     float sum = 0.0f;
-    float weighted = 0.0f;
+    float weightedTenths = 0.0f;
 
-    /* 每科的绩点乘以对应学分，最后除以总学分，得到加权平均绩点。
-     * 成绩被新增、修改或加载后，需要刷新这些由成绩计算出的字段。 */
+    /* 先将一位小数的绩点换成整数，再按学分 4、3、4 加权。
+     * 这样相同加权和不会因浮点累加误差被排出先后次序。 */
     for (i = 0; i < COURSE_NUM; i++) {
         sum += s->score[i];
-        weighted += scoreToPoint(s->score[i]) * COURSE_CREDIT[i];
+        int pointTenths = (int)(scoreToPoint(s->score[i]) * 10.0f + 0.5f);
+        weightedTenths += pointTenths * COURSE_CREDIT[i];
     }
     s->total   = sum;
     s->average = sum / COURSE_NUM;
-    s->gpa     = weighted / TOTAL_CREDIT;
+    s->gpa     = weightedTenths / (10.0f * TOTAL_CREDIT);
 }
 
 /* 刷新整条链表 */
