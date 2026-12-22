@@ -32,25 +32,35 @@ Linux/macOS 若安装 GCC，可执行 `make` 后运行 `./score`。
 src/       C 源码和共享结构定义
 data/      三个班级的样例数据
 docs/      设计、测试、开发过程和分工材料
-tests/     统计与排名回归测试
+tests/     菜单回归测试和链表结点测试
 score-manage.cbp  Code::Blocks 工程
 ```
 
 ## 测试
 
-按上面的命令编译程序后，在项目根目录用 Python 3.8 或更高版本运行统计与排名回归测试。
+按上面的命令编译程序后，在项目根目录用 Python 3.8 或更高版本运行以下测试。脚本在临时目录中使用虚构名单，不改动样例文件。
 
 ~~~bat
 py tests/test_statistics.py ./score.exe -v
+py tests/test_bugfixes.py ./score.exe -v
+py tests/test_sort.py ./score.exe -v
 ~~~
 
-Linux/macOS 可执行 `python3 tests/test_statistics.py ./score -v`。脚本在临时目录生成虚构数据，检查及格率、学业预警、分数段边界、并列排名和保存后的记录顺序，不会改动样例文件。
+在 Linux/macOS 上将 py 换为 python3，将 ./score.exe 换为 ./score。排序测试用 800 条记录覆盖 7 个字段的升序和降序，逐行核对保存结果。
+
+以下命令另行检查排序前后学号与结点地址的对应关系。编译时用 SCORE_MANAGEMENT_TEST 排除菜单程序的 main 函数。
+
+~~~sh
+gcc -std=c99 -DSCORE_MANAGEMENT_TEST -o test_nodes.exe src/main.c src/list.c src/file.c src/stat.c tests/test_sort_nodes.c
+./test_nodes.exe
+~~~
 
 ## 功能与约束说明
 
 - 学号按字符串处理，保留前导零。
 - 添加、修改时校验姓名、班级非空及成绩范围。
 - 加载时跳过格式错误、重复学号或越界成绩的记录。文件无法打开时保留当前链表数据。
+- 菜单 7 用稳定归并排序调整单链表。所选字段相等时保持当前相对次序，保存时按调整后的顺序写入。排序的最坏时间复杂度为 O(n log n)，递归栈空间为 O(log n)。
 - 姓名排序采用 C 字符串 `strcmp` 的字节序，中文结果不等同于拼音排序。
 - 菜单 8 同时显示均分及格率和全科及格率。均分达到 60 分的学生仍可能有单科不及格，菜单 9 会列出这些学生。
 - 菜单 10 按显示到两位小数的学分积排名。并列时按学号排列，前两名并列后下一名为第 3 名。查看排名不改变名单的保存顺序。

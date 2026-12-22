@@ -347,7 +347,7 @@ static void doSort(Student **phead)
 
     int desc = readInt("  排序方式（1-降序 0-升序）：", &valid);
     if (!valid || (desc != 0 && desc != 1)) { printf("\n  [输入错误] 排序方式只能是 0 或 1\n\n"); return; }
-    /* 排序通过交换相邻节点的数据调整顺序，保留节点之间的链接。 */
+    /* 归并时只改变结点间的链接，排在首位的结点可能发生变化。 */
     sortList(phead, field, desc);
     printAll(*phead);
 }

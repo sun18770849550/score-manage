@@ -332,11 +332,40 @@ static int compareStudent(const Student *a, const Student *b, int field)
     return (a->gpa > b->gpa) - (a->gpa < b->gpa);
 }
 
-/* 冒泡排序只交换数据域，保存并恢复 next，避免破坏链表结构。 */
+/* 快慢指针将链表分成两段。递归排好两段，再逐个接到结果末尾。 */
+static Student *mergeSort(Student *head, int field, int desc)
+{
+    Student *slow = head, *fast, *left, *right;
+    if (!head || !head->next) return head;
+    Student dummy = {0};
+    Student *tail = &dummy;
+    fast = head->next;
+    while (fast && fast->next) {
+        slow = slow->next;
+        fast = fast->next->next;
+    }
+    right = slow->next;
+    slow->next = NULL; /* 断开后，两段都比原表短 */
+    left = mergeSort(head, field, desc);
+    right = mergeSort(right, field, desc);
+    while (left && right) {
+        int cmp = compareStudent(left, right, field);
+        /* 相等时先取左段，保证同分记录维持输入次序。 */
+        if (desc ? cmp >= 0 : cmp <= 0) {
+            tail->next = left;
+            left = left->next;
+        } else {
+            tail->next = right;
+            right = right->next;
+        }
+        tail = tail->next;
+    }
+    tail->next = left ? left : right;
+    return dummy.next;
+}
+
 void sortList(Student **phead, int field, int desc)
 {
-    int swapped;
-    Student *end = NULL;
     if (phead == NULL || *phead == NULL) {
         printf("\n  [提示] 当前没有数据可排序\n\n");
         return;
@@ -345,30 +374,6 @@ void sortList(Student **phead, int field, int desc)
         printf("\n  [输入错误] 排序参数无效\n\n");
         return;
     }
-    /* 相邻记录逐对比较。每轮把当前方向下应排在后面的记录移到末尾；
-     * end 记录已经排好的边界，某轮没有交换则说明排序完成。 */
-    do {
-        Student *p = *phead;
-        swapped = 0;
-        while (p->next != end) {
-            Student *q = p->next;
-            int cmp = compareStudent(p, q, field);
-            if ((!desc && cmp > 0) || (desc && cmp < 0)) {
-                /* 结构体赋值会连 next 一起复制，先保存两个链接，
-                 * 交换记录后再恢复，才能保留原有节点连接。 */
-                Student left = *p;
-                Student right = *q;
-                Student *leftNext = p->next;
-                Student *rightNext = q->next;
-                *p = right;
-                *q = left;
-                p->next = leftNext;
-                q->next = rightNext;
-                swapped = 1;
-            }
-            p = p->next;
-        }
-        end = p;
-    } while (swapped);
+    *phead = mergeSort(*phead, field, desc);
     printf("\n  [成功] 排序完成\n\n");
 }
