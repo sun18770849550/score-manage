@@ -15,6 +15,7 @@ const float  COURSE_CREDIT[COURSE_NUM] = { 4.0f, 3.0f, 4.0f };   /* 学分 */
 /* ================== 输入辅助函数 ================== */
 /* 统一用 fgets 读一行，避免 scanf 留下换行符导致后续输入被跳过 */
 static int inputEnded = 0;
+static int dirty = 0;  /* 当前名单有尚未写入文件的修改。 */
 
 static int readLine(const char *prompt, char *buf, int size)
 {
@@ -85,6 +86,16 @@ static int readScore(const char *prompt, float *value)
     return 1;
 }
 
+/* 确认操作默认取消，输错或直接回车均不会丢弃数据。 */
+static int confirm(const char *prompt)
+{
+    char answer[16];
+    if (readLine(prompt, answer, sizeof answer) &&
+        (!strcmp(answer, "y") || !strcmp(answer, "Y"))) return 1;
+    puts("  [取消] 已保留当前数据");
+    return 0;
+}
+
 static int readRequiredToken(const char *prompt, char *buf, int size)
 {
     while (!inputEnded) {
@@ -112,6 +123,7 @@ static void printMainMenu(void)
     printf("==============================================\n");
     printf("            学生成绩管理系统  v1.0\n");
     printf("==============================================\n");
+    if (dirty) puts("   * 有未保存的更改，按 11 保存");
     printf("   1. 选择数据文件并加载\n");
     printf("   2. 浏览全部学生\n");
     printf("   3. 查询学生        (学号/姓名/分数段/不及格)\n");
@@ -147,6 +159,12 @@ static void doLoadFile(Student **phead)
         /* 先加载到新链表，成功后才释放旧链表，失败时保留原数据。 */
         Student *loaded = loadFromFile(path, &count, &success);
         if (!success) return;
+        if ((dirty || (!count && *phead)) &&
+            !confirm("  替换当前名单将丢弃原有内容，继续吗？[y/N] ")) {
+            freeList(loaded);
+            return;
+        }
+        dirty = 0;
         freeList(*phead);
         *phead = loaded;
         printf("  [完成] 当前共 %d 名学生\n", count);
@@ -283,6 +301,7 @@ static void doAdd(Student **phead)
         return;
     }
     *phead = appendNode(*phead, node);
+    dirty = 1;
     printf("  [成功] 已添加学生 %s %s\n\n", id, name);
 }
 
@@ -294,6 +313,7 @@ static void doDelete(Student **phead)
 
     /* 删除首节点时头指针会改变，所以传入头指针的地址。 */
     if (deleteById(phead, id)) {
+        dirty = 1;
         printf("  [成功] 学号 %s 的记录已删除\n\n", id);
     } else {
         printf("  [未找到] 学号 %s 的学生不存在\n\n", id);
@@ -321,6 +341,7 @@ static void doUpdate(Student *head)
     }
     /* 输入在菜单层完成，链表函数负责更新节点和重新计算成绩。 */
     if (updateById(head, id, name, cls, score)) {
+        dirty = 1;
         printf("  [成功] 修改完成\n\n");
     }
 }
@@ -347,7 +368,8 @@ static void doSort(Student **phead)
 
     int desc = readInt("  排序方式（1-降序 0-升序）：", &valid);
     if (!valid || (desc != 0 && desc != 1)) { printf("\n  [输入错误] 排序方式只能是 0 或 1\n\n"); return; }
-    /* 归并时只改变结点间的链接，排在首位的结点可能发生变化。 */
+    /* 排序会改变保存行序。若名单已经有序，不产生新的保存提示。 */
+    if (!dirty && needsSort(*phead, field, desc)) dirty = 1;
     sortList(phead, field, desc);
     printAll(*phead);
 }
@@ -357,16 +379,13 @@ static void doSave(Student *head)
 {
     char path[PATH_LEN];
 
-    if (head == NULL) {
-        printf("\n  [提示] 没有数据可保存\n\n");
-        return;
-    }
-
+    if (!head && !confirm("  名单为空，将保存为零字节文件，继续吗？[y/N] ")) return;
     if (!readLine("\n  请输入保存路径（直接回车 = data/out.txt）：", path, sizeof(path))) return;
     if (path[0] == '\0') {
         strcpy(path, "data/out.txt");
     }
-    saveToFile(path, head);
+    if (fileExists(path) && !confirm("  目标已存在，确认覆盖吗？[y/N] ")) return;
+    if (saveToFile(path, head)) dirty = 0;
     printf("\n");
 }
 
@@ -393,6 +412,7 @@ int main(void)
             int valid;
             choice = readInt("  请选择操作：", &valid);
             if (inputEnded) {
+                if (dirty) puts("  [提示] 输入结束，未保存的更改未写入磁盘");
                 freeList(head);
                 printf("\n  输入结束，数据已释放。\n");
                 return 0;
@@ -418,6 +438,7 @@ int main(void)
         case 10: printRankByGPA(head);   break;
         case 11: doSave(head);           break;
         case 0:
+            if (dirty && !confirm("  仍有未保存的更改，放弃并退出吗？[y/N] ")) break;
             freeList(head);
             printf("\n  数据已释放，感谢使用，再见！\n\n");
             return 0;

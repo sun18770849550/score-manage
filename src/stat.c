@@ -332,6 +332,16 @@ static int compareStudent(const Student *a, const Student *b, int field)
     return (a->gpa > b->gpa) - (a->gpa < b->gpa);
 }
 
+/* 与菜单相同的比较规则，顺序未变时不产生保存提示。 */
+int needsSort(const Student *head, int field, int desc)
+{
+    for (; head && head->next; head = head->next) {
+        int cmp = compareStudent(head, head->next, field);
+        if (desc ? cmp < 0 : cmp > 0) return 1;
+    }
+    return 0;
+}
+
 /* 快慢指针将链表分成两段。递归排好两段，再逐个接到结果末尾。 */
 static Student *mergeSort(Student *head, int field, int desc)
 {

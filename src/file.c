@@ -1,7 +1,38 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#else
+#include <unistd.h>
+#include <fcntl.h>
+#endif
 #include "student.h"
+
+/* 控制台和数据文件都使用 UTF-8，Windows 的文件名接口使用宽字符。 */
+#ifdef _WIN32
+static int widePath(const char *path, wchar_t *wide)
+{
+    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1,
+                               wide, PATH_LEN + 8) > 0;
+}
+#endif
+
+int fileExists(const char *path)
+{
+#ifdef _WIN32
+    wchar_t name[PATH_LEN + 8];
+    return widePath(path, name) && GetFileAttributesW(name) != INVALID_FILE_ATTRIBUTES;
+#else
+    return access(path, F_OK) == 0;
+#endif
+}
 
 /* 每行格式：学号 姓名 班级 高数 英语 程序设计。 */
 Student *loadFromFile(const char *path, int *pCount, int *pSuccess)
@@ -15,7 +46,12 @@ Student *loadFromFile(const char *path, int *pCount, int *pSuccess)
     if (pCount != NULL) *pCount = 0;
     if (pSuccess != NULL) *pSuccess = 0;
     if (path == NULL || pCount == NULL || pSuccess == NULL) return NULL;
+#ifdef _WIN32
+    wchar_t name[PATH_LEN + 8];
+    fp = widePath(path, name) ? _wfopen(name, L"r") : NULL;
+#else
     fp = fopen(path, "r");
+#endif
     if (fp == NULL) {
         printf("  [失败] 无法打开文件：%s（原有数据保持不变）\n", path);
         return NULL;
@@ -101,33 +137,64 @@ Student *loadFromFile(const char *path, int *pCount, int *pSuccess)
     return head;
 }
 
-/* 返回 1 成功，0 失败。使用足够精度写 float，可无损保存 float 值。 */
+/* 用同目录临时文件保存，所有数据写完并成功关闭后才替换目标。
+ * 排他创建避免覆盖已有的临时文件，任何失败都不先清空旧成绩。 */
 int saveToFile(const char *path, Student *head)
 {
+    char tmp[PATH_LEN + 8];
+    int fd, n = 0, ok = 1;
     FILE *fp;
     Student *p;
-    int n = 0;
-    if (path == NULL) return 0;
-    /* w 模式会创建文件，若文件已存在则先清空，保存前应确认路径。 */
-    fp = fopen(path, "w");
-    if (fp == NULL) {
-        printf("  [失败] 无法写入文件：%s\n", path);
+    if (!path || !*path || strlen(path) >= PATH_LEN) {
+        puts("  [失败] 保存路径为空或过长");
         return 0;
     }
-    /* 遍历链表并按加载时使用的字段顺序逐行写出。 */
-    for (p = head; p != NULL; p = p->next) {
-        if (fprintf(fp, "%s %s %s %.9g %.9g %.9g\n", p->id, p->name,
-                    p->className, (double)p->score[0], (double)p->score[1],
-                    (double)p->score[2]) < 0) {
-            printf("  [失败] 写入文件时发生错误\n");
-            fclose(fp);
-            return 0;
-        }
-        n++;
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+#ifdef _WIN32
+    wchar_t target[PATH_LEN + 8], temp[PATH_LEN + 8];
+    if (!widePath(path, target) || !widePath(tmp, temp)) {
+        puts("  [失败] 无法识别保存路径，请检查 UTF-8 编码");
+        return 0;
     }
-    /* 关闭时也可能发生缓冲区写入错误，因此要检查返回值。 */
-    if (fclose(fp) != 0) {
-        printf("  [失败] 关闭文件时发生错误\n");
+    fd = _wopen(temp, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+    fp = fd < 0 ? NULL : _fdopen(fd, "wb");
+#else
+    fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    fp = fd < 0 ? NULL : fdopen(fd, "wb");
+#endif
+    if (fd < 0) {
+        puts("  [失败] 无法创建临时文件，请检查目录、权限或同名 .tmp 文件");
+        return 0;
+    }
+    if (!fp) {
+#ifdef _WIN32
+        _close(fd);
+#else
+        close(fd);
+#endif
+        ok = 0;
+    } else {
+        for (p = head; p; p = p->next) {
+            if (fprintf(fp, "%s %s %s %.9g %.9g %.9g\n", p->id, p->name,
+                        p->className, p->score[0], p->score[1], p->score[2]) < 0) {
+                ok = 0;
+                break;
+            }
+            ++n;
+        }
+        if (fclose(fp) != 0) ok = 0;
+    }
+#ifdef _WIN32
+    if (ok) ok = MoveFileExW(temp, target, MOVEFILE_REPLACE_EXISTING) != 0;
+    if (!ok) _wremove(temp);
+#else
+    /* POSIX 的 rename 可能直接替换只读文件，额外检查目标写权限。 */
+    if (ok && fileExists(path) && access(path, W_OK) != 0) ok = 0;
+    if (ok) ok = rename(tmp, path) == 0;
+    if (!ok) remove(tmp);
+#endif
+    if (!ok) {
+        puts("  [失败] 写入或替换失败，请检查目标文件是否只读或被占用");
         return 0;
     }
     printf("  [成功] 已保存 %d 条记录到 %s\n", n, path);

@@ -6,7 +6,7 @@
 #define ID_LEN         20
 #define NAME_LEN       32
 #define CLASS_LEN      32
-#define PATH_LEN       128
+#define PATH_LEN       1024
 
 /* extern 声明在其他源文件定义的全局常量，定义位于 main.c。 */
 extern const char  *COURSE_NAME[COURSE_NUM];
@@ -42,6 +42,7 @@ int      countList(Student *head);
 void     freeList(Student *head);
 
 /* ================== 文件操作 file.c ================== */
+int      fileExists(const char *path);
 Student *loadFromFile(const char *path, int *pCount, int *pSuccess);
 int      saveToFile(const char *path, Student *head);
 
@@ -56,6 +57,7 @@ void  statClass(Student *head);            /* 平均/最高/最低/及格率 */
 void  printHistogram(Student *head);       /* 分数段直方图 */
 void  printWarning(Student *head);         /* 特色：学业预警 */
 void  printRankByGPA(Student *head);       /* 特色：学分积排名 */
+int   needsSort(const Student *head, int field, int desc);
 void  sortList(Student **phead, int field, int desc);
 
 #endif

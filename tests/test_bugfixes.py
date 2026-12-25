@@ -51,7 +51,7 @@ class BugfixTests(unittest.TestCase):
                 self.assertEqual(rows, ["002 B T 60 80 70"])
 
     def test_empty_file_is_still_valid(self):
-        output, _ = self.run_case("1\ngood\n1\nempty\n2", good="002 B T 60 80 70\n", empty="")
+        output, _ = self.run_case("1\ngood\n1\nempty\ny\n2", good="002 B T 60 80 70\n", empty="")
         self.assertIn("已加载 0 条记录", output)
         self.assertIn("当前没有任何学生记录", output)
 

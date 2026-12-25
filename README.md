@@ -5,7 +5,7 @@
 ## 运行环境
 
 - Windows 10/11，Code::Blocks 及其 MinGW GCC
-- C99 标准库，无第三方依赖
+- C99，文件操作使用 Windows 或 POSIX 接口，无第三方依赖
 - 建议在项目根目录运行，以便相对路径 `data/class2301.txt` 可用
 
 仓库根目录提供 `score-manage.cbp`，可用 Code::Blocks 打开并构建。也可在项目根目录运行：
@@ -22,7 +22,11 @@ Linux/macOS 若安装 GCC，可执行 `make` 后运行 `./score`。
 1. 启动程序，选择菜单 `1`。
 2. 输入数据文件路径，例如 `data/class2301.txt`。每次加载一个班级文件。
 3. 选择菜单 `2` 浏览记录，或使用其他功能。
-4. 选择菜单 `11` 并输入保存路径。直接回车时写入 `data/out.txt`。
+4. 选择菜单 `11` 并输入保存路径。路径留空时使用 `data/out.txt`。路径可包含中文和空格。
+
+保存空名单、覆盖已有文件，或用空文件替换当前非空名单时，程序会要求确认。有未保存的修改时，换表和退出也会询问。输入 `y` 或 `Y` 确认，直接回车取消。保存空名单并覆盖旧文件需要分别确认两次。
+
+程序先在目标目录创建同名加 `.tmp` 后缀的临时文件，写完并成功关闭后再替换目标。如果临时文件已存在，程序会保留它并提示保存失败，此时可以另选路径重试。请在退出前主动保存，程序不会在输入中断时自动保存，也不支持多人同时编辑同一文件。
 
 数据文件为 UTF-8 文本，每行字段依次为学号、姓名、班级、高数、英语、程序设计，字段以空白字符分隔。成绩范围为 0 至 100，可输入小数。总分、平均分和学分积由成绩计算，不写入文件。
 
@@ -44,6 +48,7 @@ score-manage.cbp  Code::Blocks 工程
 py tests/test_statistics.py ./score.exe -v
 py tests/test_bugfixes.py ./score.exe -v
 py tests/test_sort.py ./score.exe -v
+py tests/test_save.py ./score.exe -v
 ~~~
 
 在 Linux/macOS 上将 py 换为 python3，将 ./score.exe 换为 ./score。排序测试用 800 条记录覆盖 7 个字段的升序和降序，逐行核对保存结果。
