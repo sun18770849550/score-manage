@@ -55,6 +55,7 @@ void  printOne(const Student *s);
 void  printAll(Student *head);
 void  statClass(Student *head);            /* 平均/最高/最低/及格率 */
 void  printHistogram(Student *head);       /* 分数段直方图 */
+int   countFailedCourses(const Student *s);
 void  printWarning(Student *head);         /* 特色：学业预警 */
 void  printRankByGPA(Student *head);       /* 特色：学分积排名 */
 int   needsSort(const Student *head, int field, int desc);

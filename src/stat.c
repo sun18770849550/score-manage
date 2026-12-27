@@ -228,6 +228,16 @@ void printHistogram(Student *head)
     printf("  ====================================================\n\n");
 }
 
+/* 跨课程查询和学业预警共用同一判定，恰好 60 分算及格。 */
+int countFailedCourses(const Student *s)
+{
+    int count = 0;
+    for (int i = 0; i < COURSE_NUM; i++) {
+        if (s->score[i] < 60.0f) count++;
+    }
+    return count;
+}
+
 /* 特色功能 1：学业预警
  *   规则：挂科 2 门及以上 → 红色预警；挂科 1 门 → 黄色预警 */
 void printWarning(Student *head)
@@ -241,11 +251,7 @@ void printWarning(Student *head)
     Student *p;
     printf("\n  ==================== 学业预警名单 ====================\n");
     for (p = head; p != NULL; p = p->next) {
-        int failCnt = 0;
-        int i;
-        for (i = 0; i < COURSE_NUM; i++) {
-            if (p->score[i] < 60.0f) failCnt++;
-        }
+        int failCnt = countFailedCourses(p);
         if (failCnt > 0) {
             found++;
             printf("   %s ", p->id);

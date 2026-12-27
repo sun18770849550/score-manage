@@ -11,14 +11,14 @@ ADD = "4|20230199|测试生|计科2301|80|85|90|"
 ADD_30 = "".join(f"4|{20231000+i}|测试{i:02d}|计科2301|{60+i}|85|90|"
                  for i in range(1, 31))
 
-# 竖线代表一次回车。N-06 按原表输入到 4 为止，再用补测单独查看各科。
+# 竖线代表一次回车。N-06 的 4 应直接列出全班挂科名单，0 用于退出主菜单。
 CASES = {
     "N-01": LOAD + "0",
     "N-02": LOAD + "2|0",
     "N-03": LOAD + "3|1|20230101|0",
     "N-04": LOAD + "3|2|张|0",
     "N-05": LOAD + "3|3|60|70|0",
-    "N-06": LOAD + "3|4",
+    "N-06": LOAD + "3|4|0",
     "N-07": LOAD + ADD + "2|0|y",
     "N-08": LOAD + "3|1|20230105|5|20230105|2|0|y",
     "N-09": LOAD + "3|1|20230102|6|20230102|王芳|计科2301|90|81|90|3|1|20230102|0|y",
@@ -53,30 +53,40 @@ CASES = {
 }
 
 
-def replay(exe, label, keys, sample):
-    print(f"\n=== {label} ===\n输入（竖线表示回车）\n{keys}")
+def run_case(exe, label, keys, sample):
+    """重放与自动检查共用同一组输入和临时文件。"""
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         data = root / "data"
         data.mkdir()
         (data / "class2301.txt").write_bytes(sample)
-        rows = sample.splitlines()
-        (root / "one.txt").write_bytes(rows[0] + b"\n")
-        (root / "empty.txt").write_bytes(b"")
-        bad_row = "999 错行 班级".encode("utf-8")
-        (root / "mixed.txt").write_bytes(b"\n".join([rows[0], bad_row, rows[1], b""]))
+        if label in ("B-03", "B-09"):
+            (root / "one.txt").write_bytes(sample.splitlines()[0] + b"\n")
+        if label == "E-02":
+            (root / "empty.txt").write_bytes(b"")
+        if label == "E-03":
+            rows = sample.splitlines()
+            bad_row = "999 错行 班级".encode("utf-8")
+            (root / "mixed.txt").write_bytes(b"\n".join([rows[0], bad_row, rows[1], b""]))
         if label == "N-14":
             (data / "out.txt").write_bytes(b"old\n")
         result = subprocess.run(
             [str(exe)], input=keys.replace("|", "\n") + "\n", cwd=root,
             encoding="utf-8", capture_output=True, timeout=10, check=True,
         )
-        print(result.stdout, end="")
-        if result.stderr:
-            print(result.stderr)
-        for path in (data / "out.txt", data / "retry.txt"):
-            if path.is_file():
-                print(f"\n磁盘内容 {path.name}\n{path.read_text(encoding='utf-8')}")
+        files = {p.name: p.read_text(encoding="utf-8")
+                 for p in (data / "out.txt", data / "retry.txt") if p.is_file()}
+        return result, files
+
+
+def replay(exe, label, keys, sample):
+    print(f"\n=== {label} ===\n输入（竖线表示回车）\n{keys}")
+    result, files = run_case(exe, label, keys, sample)
+    print(result.stdout, end="")
+    if result.stderr:
+        print(result.stderr)
+    for name, content in files.items():
+        print(f"\n磁盘内容 {name}\n{content}")
 
 
 def main():
@@ -91,7 +101,7 @@ def main():
             continue
         replay(exe, label, keys, sample)
         if label == "N-06":
-            replay(exe, "N-06 补测逐科查询及预警", LOAD + "3|4|1|3|4|2|3|4|3|9|0", sample)
+            replay(exe, "N-06 补测逐科查询及预警", LOAD + "3|5|1|3|5|2|3|5|3|9|0", sample)
         if label == "N-08":
             other = sample.replace("20230105 陈杰".encode(), "20230105 陈晨".encode(), 1)
             if other != sample:

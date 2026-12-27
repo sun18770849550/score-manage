@@ -183,7 +183,8 @@ static void doQuery(Student *head)
     printf("   1. 按学号精确查询\n");
     printf("   2. 按姓名模糊查询\n");
     printf("   3. 按平均分区间查询\n");
-    printf("   4. 列出某门课不及格的学生\n");
+    printf("   4. 列出至少一门课不及格的学生\n");
+    printf("   5. 按课程查询不及格的学生\n");
     printf("   0. 返回主菜单\n");
 
     int valid;
@@ -241,25 +242,31 @@ static void doQuery(Student *head)
         else            printf("\n  共找到 %d 条记录\n\n", found);
         break;
     }
-    case 4: {
-        int valid;
-        int idx = readInt("  请选择课程（1-高等数学 2-大学英语 3-程序设计）：", &valid) - 1;
-        if (!valid) { printf("\n  [输入错误] 课程编号无效\n\n"); break; }
-        if (idx < 0 || idx >= COURSE_NUM) {
-            printf("\n  [输入错误] 课程编号只能是 1~3\n\n");
-            break;
+    case 4:
+    case 5: {
+        /* 课程编号从 1 开始。0 仅在选项 4 中表示检查全部课程。 */
+        int course = 0;
+        if (sel == 5) {
+            course = readInt("  请选择课程（1-高等数学 2-大学英语 3-程序设计）：", &valid);
+            if (!valid) { printf("\n  [输入错误] 课程编号无效\n\n"); break; }
+            if (course < 1 || course > COURSE_NUM) {
+                printf("\n  [输入错误] 课程编号只能是 1~3\n\n");
+                break;
+            }
         }
+        const char *scope = course ? COURSE_NAME[course - 1] : "全班";
         int found = 0;
-        Student *p = head;
-        for (; p != NULL; p = p->next) {
-            if (p->score[idx] < 60.0f) {
+        for (Student *p = head; p != NULL; p = p->next) {
+            /* 每个结点只输出一次，即使同一名学生有多门不及格。 */
+            int failed = course ? p->score[course - 1] < 60.0f : countFailedCourses(p) > 0;
+            if (failed) {
                 if (found == 0) printTableHeader();
                 printOne(p);
                 found++;
             }
         }
-        if (found == 0) printf("\n  [未找到] %s 没有不及格的学生\n\n", COURSE_NAME[idx]);
-        else            printf("\n  %s 共有 %d 人不及格\n\n", COURSE_NAME[idx], found);
+        if (found == 0) printf("\n  [未找到] %s 没有不及格的学生\n\n", scope);
+        else            printf("\n  %s 共有 %d 人不及格\n\n", scope, found);
         break;
     }
     case 0:
