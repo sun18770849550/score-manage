@@ -2,11 +2,21 @@
 
 面向班级成绩管理的 C99 控制台程序。数据由用户选择的文本文件加载，核心数据结构为动态分配的手写单链表。程序提供学生查询、增加、删除、修改、排序、统计、学业预警、学分积排名和文件保存。
 
+## 课程设计材料
+
+[报告、答辩演示与逐页讲稿](https://github.com/sun18770849550/score-manage/tree/main/docs/deliverables) 对应 [3a7ea22 的程序源码](https://github.com/sun18770849550/score-manage/tree/3a7ea2207eb1714753d5eac7c978db5773539766/src)。报告第 5 章列出 36 条用例的操作和结果，第 6 章记录问题复现与修复。答辩第 12 页演示一次成绩修改，第 13、14 页说明测试结果及两处差异。
+
 ## 运行环境
 
-- Windows 10/11，Code::Blocks 及其 MinGW GCC
+- Windows 10/11，可选 Visual Studio 或 Code::Blocks 与 MinGW GCC
 - C99，文件操作使用 Windows 或 POSIX 接口，无第三方依赖
 - 建议在项目根目录运行，以便相对路径 `data/class2301.txt` 可用
+
+### Visual Studio
+
+安装“使用 C++ 的桌面开发”及 Windows SDK。打开 `学生成绩管理系统.sln`，选择 `Release` 和 `x64`，按 Ctrl+F5 构建并运行。项目使用当前 Visual Studio 的默认工具集，按 C11 和 UTF-8 编译。输出文件为 `bin/VisualStudio/x64/Release/StudentScoreManager.exe`。调试时程序使用工程根目录作为工作目录。若单独复制程序，请同时复制 `data` 文件夹。
+
+### Code::Blocks 与 GCC
 
 仓库根目录提供 `score-manage.cbp`，可用 Code::Blocks 打开并构建。也可在项目根目录运行：
 
@@ -20,7 +30,7 @@ Linux/macOS 若安装 GCC，可执行 `make` 后运行 `./score`。
 ## 第一次运行
 
 1. 启动程序，选择菜单 `1`。
-2. 输入数据文件路径，例如 `data/class2301.txt`。每次加载一个班级文件。
+2. 直接回车加载默认的计科 2301 班，或输入数据文件路径，例如 `data/class2301.txt`。每次加载一个班级文件。
 3. 选择菜单 `2` 浏览记录，或使用其他功能。
 4. 选择菜单 `11` 并输入保存路径。路径留空时使用 `data/out.txt`。路径可包含中文和空格。
 
@@ -37,8 +47,23 @@ src/       C 源码和共享结构定义
 data/      三个班级的样例数据
 docs/      设计、测试、开发过程和分工材料
 tests/     菜单回归测试和链表结点测试
-score-manage.cbp  Code::Blocks 工程
+score-manage.cbp             Code::Blocks 工程
+学生成绩管理系统.sln          Visual Studio 解决方案
+StudentScoreManager.vcxproj  Visual Studio 项目
 ```
+
+## 操作示例
+
+以 `data/class2301.txt` 的 10 条演示记录为例。每次输入都按回车确认。
+
+| 操作 | 核对结果 |
+|---|---|
+| 输入 `1`，路径留空，再按 `8` 查看统计 | 班均分 74.13，均分及格率 80%，全科及格率 60% |
+| `3 → 4` 查看不及格名单 | 共 4 人，多科不及格的学生也只显示一次 |
+| `3 → 5 → 2` 按英语查询 | 陈杰和赵磊，共 2 人 |
+| `6` 后依次输入 `20230105`、`陈杰`、`计科2301`、`67`、`60`、`72` | 英语从 59 分改为 60 分 |
+| `8` 查看统计，`9` 查看预警 | 班均分 74.17，均分及格率仍为 80%，全科及格率 70%，预警 3 人 |
+| `11` 另存至 `data/out.txt`，再用 `1` 重新加载该文件 | `3 → 1 → 20230105` 查询显示英语 60 分、总分 199.0、均分 66.3、学分积 1.65 |
 
 ## 测试
 
@@ -59,6 +84,8 @@ py tests/test_bugfixes.py ./score.exe -v
 py tests/test_sort.py ./score.exe -v
 py tests/test_save.py ./score.exe -v
 ~~~
+
+若使用 Visual Studio 的 Release 构建，将上述命令中的 `./score.exe` 改为 `./bin/VisualStudio/x64/Release/StudentScoreManager.exe`。Code::Blocks 的 Release 路径为 `./bin/Release/score.exe`。
 
 在 Linux/macOS 上将 py 换为 python3，将 ./score.exe 换为 ./score。排序测试用 800 条记录覆盖 7 个字段的升序和降序，逐行核对保存结果。
 
@@ -83,7 +110,7 @@ gcc -std=c99 -DSCORE_MANAGEMENT_TEST -o test_nodes.exe src/main.c src/list.c src
 
 ## AI 使用说明
 
-本项目当前版本由 Codex AI 协助编写和修改代码，包括单链表操作、排序、交互输入、文件读写及测试。学生需要自行阅读、理解、验证项目代码，并在最终报告的 AI 使用说明中准确列出工具用途与修改情况。开发日志和测试结果只记录实际发生的工作。
+本项目当前版本由 Codex AI 协助编写和修改代码，包括单链表操作、排序、交互输入、文件读写及测试。报告附件 2 列出 AI 的参与范围。[开发日志](docs/开发日志.md) 记录了问题复现、修复和验证过程。
 
 ## 小组信息
 
